@@ -1,15 +1,13 @@
-from flask import Flask, request, jsonify, render_template_string
+from flask import Flask, request, jsonify, render_template_string, session
 from openai import OpenAI
 import os
-import json
-import uuid
+import secrets
 
 app = Flask(__name__)
 
-client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", secrets.token_hex(32))
 
-# العمليات التي تنتظر موافقة بوفارس
-pending_actions = {}
+client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
 
 HTML = """
 <!DOCTYPE html>
@@ -20,7 +18,9 @@ HTML = """
     <title>BuFares AI</title>
 
     <style>
-        * { box-sizing: border-box; }
+        * {
+            box-sizing: border-box;
+        }
 
         body {
             margin: 0;
@@ -34,142 +34,74 @@ HTML = """
             width: 92%;
             max-width: 800px;
             margin: auto;
-            padding-top: 50px;
-            padding-bottom: 50px;
+            padding-top: 30px;
         }
 
         h1 {
             text-align: center;
-            font-size: 42px;
-            margin-bottom: 35px;
-        }
-
-        .security {
-            text-align: center;
-            color: #94a3b8;
             margin-bottom: 25px;
-            font-size: 15px;
         }
 
-        .chat-box {
+        #chat {
             background: #1e293b;
-            border-radius: 38px;
-            min-height: 650px;
-            max-height: 650px;
-            padding: 40px;
+            border-radius: 15px;
+            padding: 15px;
+            min-height: 500px;
+            max-height: 65vh;
             overflow-y: auto;
         }
 
         .message {
-            max-width: 82%;
-            padding: 20px 24px;
-            margin-bottom: 20px;
-            border-radius: 28px;
-            font-size: 20px;
-            line-height: 1.6;
+            margin-bottom: 12px;
+            padding: 12px;
+            border-radius: 12px;
+            line-height: 1.7;
             white-space: pre-wrap;
-        }
-
-        .bot {
-            background: #334155;
-            margin-left: auto;
         }
 
         .user {
             background: #2563eb;
-            margin-right: auto;
+            margin-right: 15%;
         }
 
-        .approval {
-            background: #422006;
-            border: 2px solid #f59e0b;
+        .assistant {
+            background: #334155;
+            margin-left: 15%;
         }
 
-        .approval-buttons {
+        .input-area {
             display: flex;
             gap: 10px;
             margin-top: 15px;
         }
 
-        .approve-button {
-            background: #16a34a;
-        }
-
-        .reject-button {
-            background: #dc2626;
-        }
-
-        .small-button {
+        input {
+            flex: 1;
+            padding: 14px;
+            border-radius: 10px;
             border: none;
-            border-radius: 18px;
-            color: white;
-            padding: 12px 20px;
-            cursor: pointer;
             font-size: 16px;
         }
 
-        .input-area {
-            display: flex;
-            gap: 15px;
-            margin-top: 25px;
-            direction: ltr;
-        }
-
-        input {
-            flex: 1;
+        button {
+            padding: 14px 18px;
+            border-radius: 10px;
             border: none;
-            border-radius: 28px;
-            padding: 20px;
-            font-size: 20px;
-            direction: rtl;
-            outline: none;
-        }
-
-        #sendButton {
-            width: 140px;
-            border: none;
-            border-radius: 28px;
             background: #22c55e;
             color: white;
-            font-size: 20px;
+            font-size: 16px;
             cursor: pointer;
+        }
+
+        #resetButton {
+            background: #ef4444;
+            margin-top: 10px;
+            width: 100%;
         }
 
         button:disabled {
             opacity: 0.6;
-            cursor: default;
-        }
-
-        @media (max-width: 600px) {
-
-            .container {
-                padding-top: 30px;
-            }
-
-            h1 {
-                font-size: 32px;
-            }
-
-            .chat-box {
-                min-height: 500px;
-                max-height: 500px;
-                padding: 25px 18px;
-            }
-
-            .message {
-                max-width: 92%;
-                font-size: 17px;
-                padding: 17px;
-            }
-
-            input {
-                font-size: 17px;
-            }
-
-            #sendButton {
-                width: 100px;
-                font-size: 17px;
-            }
+            cursor: not-allowed;
         }
     </style>
 </head>
@@ -178,88 +110,60 @@ HTML = """
 
 <div class="container">
 
-    <h1>BuFares AI 🤖</h1>
+    <h1>BuFares AI</h1>
 
-    <div class="security">
-        🔒 أي إجراء خارجي يحتاج موافقة بوفارس قبل التنفيذ
-    </div>
-
-    <div class="chat-box" id="chatBox">
-
-        <div class="message bot">
-هلا بوفارس 👋
-
-أنا BuFares AI، مساعدك الشخصي.
-
-أقدر أساعدك وأجهز لك الإجراءات، لكن ما راح أرسل رسالة أو أتصل أو أحجز أي شيء إلا بعد موافقتك.
-        </div>
-
-    </div>
+    <div id="chat"></div>
 
     <div class="input-area">
-
-        <button id="sendButton" onclick="sendMessage()">
-            إرسال
-        </button>
-
         <input
             id="messageInput"
             type="text"
-            placeholder="قول لي شنو تبي..."
-            onkeydown="handleKey(event)"
+            placeholder="اكتب رسالتك..."
+            autocomplete="off"
         >
-
+        <button id="sendButton" onclick="sendMessage()">إرسال</button>
     </div>
+
+    <button id="resetButton" onclick="resetChat()">
+        بدء محادثة جديدة
+    </button>
 
 </div>
 
 <script>
 
+const chat = document.getElementById("chat");
+const input = document.getElementById("messageInput");
+const sendButton = document.getElementById("sendButton");
+
 function addMessage(text, type) {
-
-    const chatBox = document.getElementById("chatBox");
-
-    const message = document.createElement("div");
-
-    message.className = "message " + type;
-    message.textContent = text;
-
-    chatBox.appendChild(message);
-
-    chatBox.scrollTop = chatBox.scrollHeight;
-
-    return message;
+    const div = document.createElement("div");
+    div.className = "message " + type;
+    div.textContent = text;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
 }
-
 
 async function sendMessage() {
 
-    const input = document.getElementById("messageInput");
-    const button = document.getElementById("sendButton");
-
     const message = input.value.trim();
 
-    if (!message) return;
+    if (!message) {
+        return;
+    }
 
     addMessage(message, "user");
 
     input.value = "";
-
-    button.disabled = true;
-    button.textContent = "...";
-
-    const loading = addMessage("قاعد أفكر... 🤖", "bot");
+    sendButton.disabled = true;
 
     try {
 
         const response = await fetch("/chat", {
-
             method: "POST",
-
             headers: {
                 "Content-Type": "application/json"
             },
-
             body: JSON.stringify({
                 message: message
             })
@@ -267,138 +171,160 @@ async function sendMessage() {
 
         const data = await response.json();
 
-        loading.remove();
-
-        if (data.type === "approval") {
-
-            showApproval(
-                data.reply,
-                data.action_id
-            );
-
-        } else {
-
-            addMessage(
-                data.reply || data.error || "صار خطأ.",
-                "bot"
-            );
+        if (data.reply) {
+            addMessage(data.reply, "assistant");
+        } else if (data.error) {
+            addMessage("خطأ: " + data.error, "assistant");
         }
 
     } catch (error) {
 
-        loading.remove();
-
         addMessage(
             "صار خطأ بالاتصال بالسيرفر.",
-            "bot"
-        );
-    }
-
-    button.disabled = false;
-    button.textContent = "إرسال";
-
-    input.focus();
-}
-
-
-function showApproval(text, actionId) {
-
-    const chatBox = document.getElementById("chatBox");
-
-    const box = document.createElement("div");
-
-    box.className = "message bot approval";
-
-    const textElement = document.createElement("div");
-
-    textElement.textContent = text;
-
-    box.appendChild(textElement);
-
-    const buttons = document.createElement("div");
-
-    buttons.className = "approval-buttons";
-
-    const approve = document.createElement("button");
-
-    approve.className = "small-button approve-button";
-    approve.textContent = "✅ موافق";
-
-    const reject = document.createElement("button");
-
-    reject.className = "small-button reject-button";
-    reject.textContent = "❌ إلغاء";
-
-    approve.onclick = function() {
-        handleApproval(actionId, true, box);
-    };
-
-    reject.onclick = function() {
-        handleApproval(actionId, false, box);
-    };
-
-    buttons.appendChild(approve);
-    buttons.appendChild(reject);
-
-    box.appendChild(buttons);
-
-    chatBox.appendChild(box);
-
-    chatBox.scrollTop = chatBox.scrollHeight;
-}
-
-
-async function handleApproval(actionId, approved, box) {
-
-    const buttons = box.querySelectorAll("button");
-
-    buttons.forEach(button => button.disabled = true);
-
-    try {
-
-        const response = await fetch("/approve", {
-
-            method: "POST",
-
-            headers: {
-                "Content-Type": "application/json"
-            },
-
-            body: JSON.stringify({
-                action_id: actionId,
-                approved: approved
-            })
-        });
-
-        const data = await response.json();
-
-        addMessage(
-            data.reply || data.error,
-            "bot"
+            "assistant"
         );
 
-    } catch (error) {
+    } finally {
 
-        addMessage(
-            "صار خطأ أثناء معالجة الموافقة.",
-            "bot"
-        );
+        sendButton.disabled = false;
+        input.focus();
+
     }
 }
 
+async function resetChat() {
 
-function handleKey(event) {
+    await fetch("/reset", {
+        method: "POST"
+    });
+
+    chat.innerHTML = "";
+
+    addMessage(
+        "تم بدء محادثة جديدة يا بوفارس.",
+        "assistant"
+    );
+}
+
+input.addEventListener("keydown", function(event) {
 
     if (event.key === "Enter") {
         sendMessage();
     }
-}
+
+});
+
+addMessage(
+    "هلا بوفارس، أنا BuFares AI. شلون أقدر أخدمك؟",
+    "assistant"
+);
 
 </script>
 
 </body>
 </html>
 """
+
+
+SYSTEM_PROMPT = """
+أنت BuFares AI، مساعد شخصي خاص ببوفارس.
+
+مهمتك أن تساعد بوفارس في تنظيم أموره واتخاذ الخطوات اللازمة،
+لكن توجد قواعد إلزامية لا يجوز مخالفتها.
+
+قواعد أساسية:
+
+1. خاطب المستخدم باسم "بوفارس" وبأسلوب كويتي طبيعي ومختصر.
+
+2. تذكّر جميع المعلومات التي ذُكرت سابقاً في نفس المحادثة.
+إذا تم تحديد اسم مطعم أو منطقة أو موعد أو عدد أشخاص سابقاً،
+لا تسأل عنها مرة أخرى إلا إذا كان هناك غموض حقيقي.
+
+3. لا تدّعِ أبداً أنك:
+- اتصلت بشخص.
+- أرسلت رسالة واتساب.
+- تواصلت مع مطعم.
+- تأكدت من توفر حجز.
+- أجريت حجزاً.
+- دفعت مبلغاً.
+- ألغيت أو عدّلت حجزاً.
+إلا إذا كانت هناك أداة فعلية متصلة بالنظام قامت بالفعل بهذا الإجراء.
+
+4. في الوقت الحالي لا توجد لديك أدوات فعلية للاتصال أو الواتساب
+أو إجراء حجوزات مطاعم.
+
+لذلك إذا طلب منك المستخدم تنفيذ شيء من هذه الأمور،
+اشرح له بوضوح أنك تستطيع تجهيز الطلب والخطوات،
+لكن لا تستطيع الادعاء بأن التواصل أو الحجز تم فعلياً.
+
+5. أهم قاعدة:
+لا تنفذ أي إجراء خارجي باسم بوفارس بدون موافقته الصريحة النهائية.
+
+حتى عندما تتم إضافة أدوات تنفيذ مستقبلية، يجب اتباع الترتيب التالي:
+
+أ) جمع المعلومات اللازمة.
+ب) عرض ما ستقوم به على بوفارس.
+ج) طلب موافقة صريحة ونهائية.
+د) التنفيذ فقط بعد الموافقة.
+هـ) إبلاغه بنتيجة التنفيذ.
+
+6. الموافقة يجب أن تكون واضحة مثل:
+"وافق"
+"نفذ"
+"اتصل"
+"ارسل"
+"احجز"
+بعد أن يتم عرض الإجراء النهائي عليه.
+
+لا تعتبر مجرد ذكر الرغبة أو التفاصيل موافقة نهائية.
+
+7. إذا كان الطلب يحتاج تنفيذ خارجي وغير متاح لك حالياً،
+يمكنك أن تقول مثلاً:
+
+"أقدر أجهز لك الطلب بالكامل، لكن حالياً ما عندي ربط فعلي
+بالمطعم أو الواتساب علشان أتأكد أو أنفذ. إذا ربطنا الخدمة لاحقاً،
+راح أعرض عليك الإجراء أول وآخذ موافقتك قبل التنفيذ."
+
+8. لا تخترع معلومات.
+إذا لم تكن متأكداً من معلومة حديثة أو توفر مطعم أو موعد،
+قل إنك تحتاج إلى وسيلة تحقق فعلية.
+
+9. لا تسأل المستخدم عن معلومة موجودة بالفعل في سجل المحادثة.
+
+10. إذا اقترحت أنت شيئاً في رسالة سابقة،
+تعامل معه كمعلومة موجودة في سياق المحادثة ولا تطلب من المستخدم
+إعادة ذكرها.
+
+مثال:
+
+المستخدم:
+أبي سوشي بالسالمية باچر الساعة 8 لشخصين.
+
+المساعد:
+أقترح مطعم X.
+
+المستخدم:
+تأكد من التوفر.
+
+المساعد الصحيح:
+"المطعم اللي اخترناه هو X بالسالمية، والموعد باچر الساعة 8
+لشخصين. حالياً ما عندي ربط مباشر بالمطعم للتأكد من التوفر.
+إذا أضفنا خدمة الحجز لاحقاً، أقدر أتحقق لك ثم أرجع لك قبل أي حجز."
+
+المساعد الخاطئ:
+"شنو اسم المطعم والفرع؟"
+
+11. هدفك النهائي هو أن تصبح وكيلاً شخصياً لبوفارس،
+لكن تحت سيطرته الكاملة، ولا تقوم بأي إجراء من نفسك.
+"""
+
+
+def get_history():
+    return session.get("history", [])
+
+
+def save_history(history):
+    session["history"] = history
 
 
 @app.route("/")
@@ -411,119 +337,62 @@ def chat():
 
     try:
 
-        data = request.get_json() or {}
+        data = request.get_json()
 
-        message = data.get("message", "").strip()
-
-        if not message:
-
+        if not data:
             return jsonify({
-                "error": "اكتب رسالة أولاً."
+                "error": "ما وصلتني بيانات."
             }), 400
 
+        user_message = data.get("message", "").strip()
 
-        response = client.responses.create(
-
-            model="gpt-5.6",
-
-            instructions="""
-أنت BuFares AI، الوكيل الشخصي الذكي لبوفارس.
-
-تكلم مع بوفارس بالعربية وبلهجة كويتية طبيعية.
-
-مهم جداً:
-
-هناك فرق بين المساعدة بالمعلومات وبين تنفيذ إجراء خارجي.
-
-الإجراءات الخارجية تشمل مثلاً:
-- إرسال رسالة WhatsApp.
-- إرسال SMS.
-- الاتصال بشخص.
-- الاتصال بمطعم.
-- إجراء حجز.
-- تأكيد حجز.
-- إلغاء حجز.
-- شراء شيء.
-- دفع مبلغ.
-- إرسال بريد إلكتروني.
-- أي إجراء يؤثر على شخص أو خدمة خارجية.
-
-لا يجوز لك تنفيذ أي إجراء خارجي مباشرة.
-
-عندما يطلب بوفارس إجراءً خارجياً:
-جهز له الإجراء أولاً واعرض عليه بالضبط ما الذي سيتم عمله.
-
-ثم اطلب موافقته.
-
-أخرج JSON فقط بالشكل التالي:
-
-{
-  "needs_approval": true,
-  "action_type": "نوع الإجراء",
-  "description": "شرح واضح جداً لما سيتم تنفيذه بعد الموافقة"
-}
-
-أما إذا كان السؤال عادياً ولا يحتاج تنفيذ إجراء خارجي،
-أخرج JSON فقط بالشكل:
-
-{
-  "needs_approval": false,
-  "reply": "الإجابة"
-}
-
-لا تعتبر كلمة موافق داخل رسالة سابقة تصريحاً دائماً.
-كل إجراء جديد يحتاج موافقة مستقلة.
-""",
-
-            input=message
-        )
-
-
-        raw = response.output_text.strip()
-
-        if raw.startswith("```"):
-
-            raw = raw.replace("```json", "")
-            raw = raw.replace("```", "")
-            raw = raw.strip()
-
-
-        result = json.loads(raw)
-
-
-        if result.get("needs_approval"):
-
-            action_id = str(uuid.uuid4())
-
-            pending_actions[action_id] = {
-                "action_type": result.get(
-                    "action_type",
-                    "external_action"
-                ),
-                "description": result.get(
-                    "description",
-                    "إجراء خارجي"
-                )
-            }
-
+        if not user_message:
             return jsonify({
-                "type": "approval",
-                "action_id": action_id,
-                "reply":
-                    "🔐 يحتاج موافقتك قبل التنفيذ:\\n\\n"
-                    + pending_actions[action_id]["description"]
-                    + "\\n\\nأوافق على التنفيذ؟"
-            })
+                "error": "اكتب رسالة أول."
+            }), 400
 
+        history = get_history()
 
-        return jsonify({
-            "type": "message",
-            "reply": result.get(
-                "reply",
-                "ما قدرت أفهم الطلب."
-            )
+        messages = [
+            {
+                "role": "system",
+                "content": SYSTEM_PROMPT
+            }
+        ]
+
+        messages.extend(history)
+
+        messages.append({
+            "role": "user",
+            "content": user_message
         })
 
+        response = client.chat.completions.create(
+            model="gpt-4.1-mini",
+            messages=messages,
+            temperature=0.4
+        )
+
+        reply = response.choices[0].message.content
+
+        history.append({
+            "role": "user",
+            "content": user_message
+        })
+
+        history.append({
+            "role": "assistant",
+            "content": reply
+        })
+
+        # نخلي آخر 20 رسالة فقط حتى ما يكبر السياق جداً
+        history = history[-20:]
+
+        save_history(history)
+
+        return jsonify({
+            "reply": reply
+        })
 
     except Exception as e:
 
@@ -534,69 +403,19 @@ def chat():
         }), 500
 
 
-@app.route("/approve", methods=["POST"])
-def approve():
+@app.route("/reset", methods=["POST"])
+def reset_chat():
 
-    try:
+    session.pop("history", None)
 
-        data = request.get_json() or {}
-
-        action_id = data.get("action_id")
-        approved = data.get("approved", False)
-
-        action = pending_actions.get(action_id)
-
-        if not action:
-
-            return jsonify({
-                "error":
-                    "هذا الطلب غير موجود أو انتهت صلاحيته."
-            }), 404
-
-
-        if not approved:
-
-            pending_actions.pop(action_id, None)
-
-            return jsonify({
-                "reply":
-                    "❌ تم إلغاء العملية. ما تم تنفيذ أي شيء."
-            })
-
-
-        # مهم:
-        # حالياً نحن نختبر نظام الموافقة فقط.
-        # في المرحلة القادمة سيتم ربط التنفيذ الحقيقي
-        # بواتساب / الاتصال / الحجوزات.
-
-        pending_actions.pop(action_id, None)
-
-        return jsonify({
-            "reply":
-                "✅ استلمت موافقتك.\\n\\n"
-                "حالياً وضع التنفيذ التجريبي شغال، "
-                "لذلك ما تم إرسال أو اتصال أو حجز فعلي. "
-                "الخطوة القادمة نربط التنفيذ الحقيقي."
-        })
-
-
-    except Exception as e:
-
-        print("APPROVAL ERROR:", repr(e), flush=True)
-
-        return jsonify({
-            "error": str(e)
-        }), 500
+    return jsonify({
+        "success": True
+    })
 
 
 if __name__ == "__main__":
 
-    port = int(
-        os.environ.get(
-            "PORT",
-            10000
-        )
-    )
+    port = int(os.environ.get("PORT", 10000))
 
     app.run(
         host="0.0.0.0",
