@@ -292,13 +292,13 @@ def chat():
             "reply": response.output_text
         })
 
-    except Exception as e:
+        except Exception as e:
 
-    print("ERROR:", repr(e), flush=True)
+        print("ERROR:", repr(e), flush=True)
 
-    return jsonify({
-        "error": str(e)
-    }), 500
+        return jsonify({
+            "error": str(e)
+        }), 500
 
 
 if __name__ == "__main__":
