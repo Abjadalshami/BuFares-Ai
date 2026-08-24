@@ -294,11 +294,11 @@ def chat():
 
     except Exception as e:
 
-        print("ERROR:", str(e))
+    print("ERROR:", repr(e), flush=True)
 
-        return jsonify({
-            "error": "صار خطأ في الاتصال بالذكاء الاصطناعي."
-        }), 500
+    return jsonify({
+        "error": str(e)
+    }), 500
 
 
 if __name__ == "__main__":
