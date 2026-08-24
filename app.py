@@ -139,11 +139,9 @@ HTML = """
     <h1>BuFares AI 🤖</h1>
 
     <div class="chat-box" id="chatBox">
-
         <div class="message bot">
             هلا بوفارس 👋 أنا BuFares AI، شلون أقدر أساعدك؟
         </div>
-
     </div>
 
     <div class="input-area">
@@ -163,7 +161,6 @@ HTML = """
 
 </div>
 
-
 <script>
 
 async function sendMessage() {
@@ -179,42 +176,34 @@ async function sendMessage() {
     }
 
     const userMessage = document.createElement("div");
-
     userMessage.className = "message user";
     userMessage.textContent = message;
 
     chatBox.appendChild(userMessage);
 
     input.value = "";
-
     chatBox.scrollTop = chatBox.scrollHeight;
 
     button.disabled = true;
     button.textContent = "...";
 
     const loadingMessage = document.createElement("div");
-
     loadingMessage.className = "message bot";
     loadingMessage.textContent = "قاعد أفكر... 🤖";
 
     chatBox.appendChild(loadingMessage);
-
     chatBox.scrollTop = chatBox.scrollHeight;
 
     try {
 
         const response = await fetch("/chat", {
-
             method: "POST",
-
             headers: {
                 "Content-Type": "application/json"
             },
-
             body: JSON.stringify({
                 message: message
             })
-
         });
 
         const data = await response.json();
@@ -222,9 +211,7 @@ async function sendMessage() {
         loadingMessage.textContent =
             data.reply || data.error || "صار خطأ، حاول مرة ثانية.";
 
-    }
-
-    catch (error) {
+    } catch (error) {
 
         loadingMessage.textContent =
             "صار خطأ بالاتصال بالسيرفر.";
@@ -235,7 +222,6 @@ async function sendMessage() {
     button.textContent = "إرسال";
 
     input.focus();
-
     chatBox.scrollTop = chatBox.scrollHeight;
 }
 
@@ -262,9 +248,7 @@ def home():
 
 @app.route("/chat", methods=["POST"])
 def chat():
-
     try:
-
         data = request.get_json()
 
         message = data.get("message", "").strip()
@@ -275,16 +259,13 @@ def chat():
             }), 400
 
         response = client.responses.create(
-
             model="gpt-5.6",
-
             instructions="""
 أنت BuFares AI، مساعد شخصي ذكي لبوفارس.
 تكلم معه بالعربية وبلهجة خليجية/كويتية طبيعية عندما يناسب.
 كن واضحاً ومختصراً ومفيداً.
 إذا سأل من أنت، قل إنك BuFares AI، مساعده الذكي الشخصي.
 """,
-
             input=message
         )
 
@@ -292,8 +273,7 @@ def chat():
             "reply": response.output_text
         })
 
-        except Exception as e:
-
+    except Exception as e:
         print("ERROR:", repr(e), flush=True)
 
         return jsonify({
@@ -302,7 +282,6 @@ def chat():
 
 
 if __name__ == "__main__":
-
     port = int(os.environ.get("PORT", 10000))
 
     app.run(
